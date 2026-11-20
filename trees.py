@@ -16,16 +16,16 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 
 # --- Parameters ---
-D_INITIAL = 200        # vessel diameter of the first vessel
-D_STOP = 22           # vessel diameter where bifurcations stop
-D_MIN = 20    # Length fit range lower bound (µm diameter), Postnov et al. 2016
-D_MAX = 110   # Paper states [20;100] µm, but Fig 2 (right) is only reproduced when
-              # order 6 (~108 µm) is included, so 110 is used to match the figure.
+D_INITIAL = 530        # vessel diameter of the first vessel
+D_STOP = 22             # vessel diameter where bifurcations stop
+D_MIN = 20              # Length fit range lower bound (µm diameter), Postnov et al. 2016
+D_MAX = 110             # Paper states [20;100] µm, but Fig 2 (right) is only reproduced when
+                            #  order 6 (~108 µm) is included, so 110 is used to match the figure.
 
-RENAL_RADII = np.array([10.08, 13.90, 20.06, 29.87, 39.29, 44.23, 53.87, 86.15, 139.83, 191.42, 216.10])  # Table 2, Nordsletten et al. 2006
-RENAL_RADII_STD = np.array([0.14, 3.80, 6.90, 0.35, 1.08, 9.81, 12.51, 24.06, 20.11, 17.79, 4.74])        # Table 2, Nordsletten et al. 2006
-RENAL_LENGTH = np.array([312, 423, 404, 656, 1001, 511, 1031, 2516,  8975, 1440,  185])  # Table 5, Nordsletten et al. 2006
-RENAL_LENGTH_STD = np.array([285, 283, 390, 286, 216, 0, 674, 2053, 1331, 647, 0])          # Table 5, Nordsletten et al. 2006
+RENAL_RADII = np.array([10.08, 13.90, 20.06, 29.87, 39.29, 44.23, 53.87, 86.15, 139.83, 191.42, 216.10])    # Table 2, Nordsletten et al. 2006
+RENAL_RADII_STD = np.array([0.14, 3.80, 6.90, 0.35, 1.08, 9.81, 12.51, 24.06, 20.11, 17.79, 4.74])          # Table 2, Nordsletten et al. 2006
+RENAL_LENGTH = np.array([312, 423, 404, 656, 1001, 511, 1031, 2516,  8975, 1440,  185])                     # Table 5, Nordsletten et al. 2006
+RENAL_LENGTH_STD = np.array([285, 283, 390, 286, 216, 0, 674, 2053, 1331, 647, 0])                          # Table 5, Nordsletten et al. 2006
 
 
 class Vessel():
@@ -51,7 +51,7 @@ class VascularTree():
 
     def grow_tree(self):
         self.root = self.grow(None, D_INITIAL)
-        # TODO form connectivity matrix
+        self.create_connectivity_matrix()
         
 
     def calc_length(self, diameter):
@@ -99,7 +99,7 @@ class VascularTree():
         if self.root is None:
             raise ValueError("Run grow_tree() before you create the connectivity matrix")
         # TODO make connectivity matrix
-        pass
+        return
 
     def grow(self, parent, diameter):
         #1.  Initialize vessel with diameter, linked to parent, and sample from Gvlvd to get length
@@ -208,6 +208,51 @@ def plot_figure_2b():
     
         print(std_length_coeffs)   # [slope, intercept]
         print(std_bars)
+
+def plot_figure_2(filename="fig2.png"):
+    """Our version of Fig 2: fitted distributions (blue) vs Nordsletten et al. 2006 data (red).
+    Left: daughter vs parent diameter (G_ddp). Right: vessel length vs diameter (G_vlvd).
+    Blue bars show ±1 SD of each fitted Gaussian."""
+    diam_mean, diam_std = diameter_coeffs()
+    len_mean, len_std = length_coeffs()
+
+    diameters = 2 * RENAL_RADII
+    diameters_std = 2 * RENAL_RADII_STD          # diameter SD = 2 × radius SD
+
+    x_line = np.linspace(20, 465, 400)           # smooth fitted curves
+    x_bars = np.linspace(20, 465, 16)            # where to draw the SD bars
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
+
+    # --- Left: daughter vs parent diameter ---
+    ax1.plot(x_line, np.polyval(diam_mean, x_line), color="tab:blue", label="Approximation")
+    ax1.errorbar(x_bars, np.polyval(diam_mean, x_bars),
+                 yerr=np.clip(np.polyval(diam_std, x_bars), 0, None),
+                 fmt="none", ecolor="tab:blue", capsize=2, lw=0.8)
+    ax1.errorbar(diameters[1:], diameters[:-1], yerr=diameters_std[:-1],
+                 fmt="o", color="red", capsize=3, markersize=4, label="Nordsletten et al., 2006")
+    ax1.set_xlabel("Parent vessel diameter (µm)")
+    ax1.set_ylabel("Daughter vessel diameter (µm)")
+    ax1.set_xlim(0, 500)
+    ax1.set_ylim(0, 600)
+    ax1.legend(fontsize=8, loc="upper left")
+
+    # --- Right: vessel length vs diameter ---
+    ax2.plot(x_line, np.polyval(len_mean, x_line), color="tab:blue", label="Approximation")
+    ax2.errorbar(x_bars, np.polyval(len_mean, x_bars),
+                 yerr=np.clip(np.polyval(len_std, x_bars), 0, None),
+                 fmt="none", ecolor="tab:blue", capsize=2, lw=0.8)
+    ax2.errorbar(diameters, RENAL_LENGTH, yerr=RENAL_LENGTH_STD,
+                 fmt="o", color="red", capsize=3, markersize=4, label="Nordsletten et al., 2006")
+    ax2.set_xlabel("Vessel diameter (µm)")
+    ax2.set_ylabel("Vessel length (µm)")
+    ax2.set_xlim(0, 500)
+    ax2.set_ylim(0, 12000)
+    ax2.legend(fontsize=8, loc="upper left")
+
+    fig.tight_layout()
+    fig.savefig(filename, dpi=200)
+    plt.show()
 
 def plot_figure_8(root, filename="fig8_bottom.png"):
     """Recreate Fig 8 bottom panels: simulated vessels (blue) vs Nordsletten data (red)."""
@@ -337,4 +382,6 @@ def plot_tree_3d(tree, filename="tree_3d.png", seed=0, elev=5, azim=-60,
 if __name__ == "__main__":
     Tree = VascularTree()
     Tree.grow_tree()
-    plot_tree_3d(Tree)
+    print(Tree.count_arterioles())
+    plot_figure_2()
+    #plot_tree_3d(Tree)

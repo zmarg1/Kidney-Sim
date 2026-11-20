@@ -1,5 +1,4 @@
 *.png
-
 Papers/
 __pycache__/
 .vscode/
