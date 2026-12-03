@@ -9,8 +9,7 @@ import numpy as np
 import math
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
-
-
+import scipy.sparse as sp
 
 # Local imports
 
@@ -50,8 +49,8 @@ MODEL = "KSABT"   # "ABT" or "KSABT"
 class Vessel():
     """Represents the blood vessel segments of the tree."""
     def __init__(self):
-        self.diameter = None
-        self.length = None
+        self.diameter: float = 0.0
+        self.length: float = 0.0
         self.parent = None
         self.first_daughter:Vessel|None = None
         self.second_daughter:Vessel|None = None
@@ -62,8 +61,9 @@ class Vessel():
 
 class VascularTree():
     """Represents the vascular tree class."""
-    def __init__(self, seed=None, model=MODEL,
+    def __init__(self, seed=None, model=MODEL, d_initial=D_INITIAL,
                  aa_diameter_mean=AA_DIAMETER_MEAN, aa_diameter_std=AA_DIAMETER_STD):
+        self.d_initial = d_initial
         self.model = model        
         self.root = None
         self.diameter_coeffs = diameter_coeffs()
@@ -75,8 +75,92 @@ class VascularTree():
         self.aa_diameter_std = aa_diameter_std
 
     def grow_tree(self):
-        self.root = self.grow(None, D_INITIAL)
+        self.root = self.grow(None, self.d_initial)
+        self.to_arrays()
         self.create_connectivity_matrix()
+
+    def to_arrays(self):
+        """Store the tree as flat arrays, one entry per vessel, indexed by vessel ID.
+
+        diameters[i]   diameter of vessel i (µm)
+        lengths[i]     length of vessel i (µm)
+        parent_ids[i]  ID of vessel i's parent (-1 for the root)
+        is_aa[i]       True if vessel i is an afferent arteriole
+        """
+        n = len(self.vessels)
+        self.diameters = np.zeros(n)
+        self.lengths = np.zeros(n)
+        self.parent_ids = np.zeros(n, dtype=int)
+        self.is_aa = np.zeros(n, dtype=bool)
+
+        for vessel in self.vessels:
+            i = vessel.ID
+            self.diameters[i] = vessel.diameter
+            self.lengths[i] = vessel.length
+            self.is_aa[i] = vessel.is_aa
+
+            if vessel.parent is None:
+                self.parent_ids[i] = -1          # the root has no parent
+            else:
+                self.parent_ids[i] = vessel.parent.ID
+
+    def create_connectivity_matrix(self):
+        """Build a sparse N x N matrix recording which vessels are connected.
+
+        connectivity[i, j] = 1 if vessel j is a daughter of vessel i, else 0.
+        So row i lists vessel i's daughters, and column j holds vessel j's parent.
+        Sparse storage keeps only the 1s.
+        """
+        if self.root is None:
+            raise ValueError("Run grow_tree() before you create the connectivity matrix")
+
+        n = len(self.vessels)
+
+        # Every vessel except the root has exactly one parent, so each gives one connection
+        rows = []   # parent IDs
+        cols = []   # child IDs
+        for child_id in range(n):
+            parent_id = self.parent_ids[child_id]
+            if parent_id == -1:
+                continue                  # the root has no parent
+            rows.append(parent_id)
+            cols.append(child_id)
+
+        # A 1 at each (parent, child) position; every other entry is 0
+        values = np.ones(len(rows))
+        self.connectivity = sp.csr_matrix((values, (rows, cols)), shape=(n, n))
+
+    def check_tree(self):
+        """Sanity checks on the finished tree. Raises AssertionError if one fails,
+        otherwise prints a short summary."""
+        n = len(self.vessels)
+
+        # Count each vessel's daughters: the number of 1s in its row of the matrix
+        n_daughters = np.asarray(self.connectivity.sum(axis=1)).ravel()
+
+        # 1. Exactly one vessel (the renal artery) has no parent
+        n_roots = np.sum(self.parent_ids == -1)
+        assert n_roots == 1, f"expected 1 root, found {n_roots}"
+
+        # 2. Afferent arterioles are the ends of the tree: no daughters
+        assert np.all(n_daughters[self.is_aa] == 0), "an arteriole has daughters"
+
+        # 3. Every other vessel splits into exactly two
+        assert np.all(n_daughters[~self.is_aa] == 2), "a vessel does not have exactly 2 daughters"
+
+        # 4. Vessels are numbered as they are created, so a parent's ID is
+        #    always lower than its daughters' IDs
+        vessel_ids = np.arange(n)
+        assert np.all(self.parent_ids < vessel_ids), "a parent was created after its daughter"
+
+        # 5. Murray's law: d³ is split at every branch point, so the arterioles'
+        #    d³ must add up to the root's d³
+        arteriole_d3 = np.sum(self.diameters[self.is_aa] ** 3)
+        root_d3 = self.diameters[0] ** 3
+        assert np.isclose(arteriole_d3, root_d3), "arteriole d³ does not sum to root d³"
+
+        print(f"Tree OK: {n} vessels, {np.sum(self.is_aa)} arterioles, "
+              f"{self.connectivity.nnz} connections")
 
     def calc_aa_spacing(self):
         """Distance to the next afferent arteriole along a vessel (E_aad)."""
@@ -130,12 +214,6 @@ class VascularTree():
             if vessel.is_aa:
                 count+= 1
         return count
-
-    def create_connectivity_matrix(self):
-        if self.root is None:
-            raise ValueError("Run grow_tree() before you create the connectivity matrix")
-        # TODO make connectivity matrix
-        return
 
     def grow(self, parent, diameter, length=None, is_aa=False, distance_to_next_aa=None):
         # 1. Initialize vessel with diameter, linked to parent.
@@ -253,44 +331,6 @@ def length_coeffs():
     mean_coeffs = np.polyfit(diameters[range_mask], lengths[range_mask], 1)
     std_coeffs = np.array([k, 0.0])
     return mean_coeffs, std_coeffs
-
-
-def plot_figure_2b():
-    # daughter-parent diameter distribution mean coeffs and std coeffs, G_{ddp}, Gaussian
-        mean_coeffs, std_coeffs = diameter_coeffs()
-    
-        # Length distribution as a function of vessel diameter (G_vlvd)
-        mean_length_coeffs, std_length_coeffs = length_coeffs()
-    
-        diameters  = 2 * RENAL_RADII
-        length     = RENAL_LENGTH
-        length_std = RENAL_LENGTH_STD
-    
-        # Fitted lines: mean and SD (both linear)
-        x_line = np.linspace(20, 465, 400)
-        x_bars = np.linspace(x_line[0], x_line[-1], 16)
-        mean_line = np.polyval(mean_length_coeffs, x_line)
-        mean_bars = np.polyval(mean_length_coeffs, x_bars)
-        # Make sure to clip at zero so we do not go below
-        std_bars = np.clip(np.polyval(std_length_coeffs, x_bars), 0, None)
-    
-        fig, ax = plt.subplots(figsize=(5, 4))
-        ax.plot(x_line, mean_line, color="tab:blue", label="Linear approximation")
-        ax.errorbar(x_bars, mean_bars, yerr=std_bars, fmt="none", ecolor="tab:blue", capsize=2, lw=0.8)
-        ax.errorbar(diameters, length, yerr=length_std, fmt="o", color="red", capsize=3, markersize=3,
-                    label="Nordsletten et al., 2006")
-    
-        ax.set_xlabel("Vessel diameter (µm)")
-        ax.set_ylabel("Vessel length (µm)")
-        ax.set_xlim(0, 500)
-        ax.set_ylim(0, 12000)
-        ax.legend(fontsize=8, loc="upper left")
-        fig.tight_layout()
-        fig.savefig("fig2_vessel_length.png", dpi=200)
-        plt.show()
-    
-        print(std_length_coeffs)   # [slope, intercept]
-        print(std_bars)
 
 def plot_figure_2(filename="fig2.png"):
     """Our version of Fig 2: fitted distributions (blue) vs Nordsletten et al. 2006 data (red).
@@ -492,7 +532,7 @@ def plot_tree_3d(tree, filename="tree_3d.png", seed=0, elev=5, azim=-60,
                                          linewidths=widths[~is_aa]))
     ax.add_collection3d(Line3DCollection(segments[is_aa], colors="darkgreen",
                                          linewidths=0.4))
-    ax.scatter(*end[is_aa].T, color="darkgreen", s=0.5, linewidths=0, depthshade=False)
+    ax.scatter(*end[is_aa].T, color="darkgreen", s=0.5, linewidths=0, depthshade=False) # type: ignore
 
     # Equal scaling on all axes, tree filling the panel
     pts = np.vstack([start, end])
@@ -500,7 +540,7 @@ def plot_tree_3d(tree, filename="tree_3d.png", seed=0, elev=5, azim=-60,
     ax.set_xlim(lo[0], hi[0])
     ax.set_ylim(lo[1], hi[1])
     ax.set_zlim(lo[2], hi[2])
-    ax.set_box_aspect(hi - lo, zoom=1.2)
+    ax.set_box_aspect(hi - lo, zoom=1.2) # type: ignore
     ax.view_init(elev=elev, azim=azim)
     ax.set_axis_off()
 
@@ -620,11 +660,7 @@ def plot_figure_9(tree, filename="fig9.png"):
 if __name__ == "__main__":
     Tree = VascularTree(seed = 0)
     Tree.grow_tree()
+    Tree.check_tree()
     # print(Tree.count_arterioles())
-    # plot_figure_2()
-    arteriole_statistics("ABT")
-    arteriole_statistics("KSABT")
-    # plot_figure_8(Tree)
-    # plot_figure_9(Tree)
-    #plot_tree_3d(Tree)
-    # aa_diameter_sensitivity()
+    # arteriole_statistics("ABT")
+    # arteriole_statistics("KSABT")

@@ -2,3 +2,6 @@
 Papers/
 __pycache__/
 .vscode/
+deprecated/
+RenalFullSimu/
+results/
