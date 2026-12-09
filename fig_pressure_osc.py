@@ -17,9 +17,6 @@ Checks
 Usage
 -----
 python fig_pressure_osc.py
-Time: 40 µm runs take a few minutes in total; the 14 full-tree runs ~13 min each (~3 h).
-Each run has its own folder in results/; rerunning skips finished runs and resumes
-unfinished ones.
  
 Output
 ------

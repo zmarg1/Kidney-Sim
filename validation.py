@@ -1,13 +1,13 @@
 """Validation of the full-kidney model against rat measurements.
  
 Full KSABT tree (530 µm root, corrected lengths "piece"), seeds 0-4, steady state
-with nephrons at rest (no time simulation). Nothing in the model is fitted to
+with nephrons at rest. Nothing in the model is fitted to
 these data.
  
 myers_check    : mean glomerular pressure and nephron blood flow vs Myers et al. (1975)
 kallskog_check : low end of nephron arterial pressure vs Källskog et al. (1976)
  
-Usage: python validation.py   (both checks; ~20 s)
+Usage: python validation.py
  
 References
 ----------

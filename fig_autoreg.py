@@ -30,8 +30,6 @@ Also printed, OFF vs ON (no pass rule): % oscillating (swing > 0.05 kPa), % swin
 Usage
 -----
 python fig_autoreg.py
-Time: OFF ~13 min (skipped if fig_pressure_osc.py has run), ON ~30-45 min. Rerunning
-resumes unfinished runs and skips finished ones.
  
 Output
 ------

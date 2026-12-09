@@ -3,8 +3,6 @@
 mean_nephron_quantities : time-mean blood flow and glomerular pressure from a saved run
 tree_pressures          : pressure along the tree for given nephron blood flows
 steady_state_flows      : nephron blood flows with the tree, nephrons at rest (no time simulation)
-
-Importing this module changes no model settings; scripts set their own.
 """
 
 import numpy as np
